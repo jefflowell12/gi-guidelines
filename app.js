@@ -36,13 +36,16 @@ var I={
  star:'<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/></svg>',
  copy:ic('<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',20),
  share:ic('<path d="M12 15V4M8 7.5L12 3.6l4 3.9"/><path d="M6 11v8h12v-8"/>',20),
- differ:ic('<path d="M12 4v16M7 8l-4 4 4 4M17 8l4 4-4 4"/>')
+ differ:ic('<path d="M12 4v16M7 8l-4 4 4 4M17 8l4 4-4 4"/>'),
+ note:ic('<circle cx="12" cy="12" r="9"/><path d="M12 11.2v5M12 7.8v.1"/>')
 };
 function ic(p,n){return '<svg width="'+(n||24)+'" height="'+(n||24)+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+p+'</svg>'}
 
 /* ---------- reading the library ---------- */
 var STRENGTH={S:'Strong recommendation',C:'Conditional recommendation',W:'Weak recommendation',NR:'No recommendation made',KC:'Key concept',GS:'Guidance statement',BPA:'Best practice advice',GPS:'Good practice statement',EO:'Expert opinion',CS:'Consensus statement'};
 var QUALITY={H:['High',4],M:['Moderate',3],L:['Low',2],VL:['Very low',1],L1:['Level 1',0],L2:['Level 2',0],L3:['Level 3',0],L4:['Level 4',0],L5:['Level 5',0],A:['Grade A',0],B:['Grade B',0],C:['Grade C',0]};
+/* short lists on a topic page that search can also find */
+var NOTES=[['miss','Easy to miss'],['since','Since publication'],['new','What changed in this version'],['stops','Where the guideline stops']];
 var KIND={differ:['Differ','differ'],close:['Small differences','close'],agree:['Agree','agree']};
 var TOPIC,GUIDE,REC,BLOCK,USES,ALERT,AREA;
 
@@ -66,10 +69,12 @@ function parseRefs(r){
   });
   return out;
 }
+/* a step can start with when it applies, as in "Grade 2 > Hold the medication" */
 function line(s){
-  var p=String(s).split(' | ').map(splitRef);
-  return {text:p[0][0],refs:parseRefs(p[0][1]),notes:p.slice(1).map(function(x){return {text:x[0],refs:parseRefs(x[1])}})};
+  var p=String(s).split(' | ').map(splitRef),t=p[0][0],i=t.indexOf(' > ');
+  return {when:i>0?t.slice(0,i):'',text:i>0?t.slice(i+3):t,refs:parseRefs(p[0][1]),notes:p.slice(1).map(function(x){return {text:x[0],refs:parseRefs(x[1])}})};
 }
+function say(l){return (l.when?l.when+'. ':'')+l.text}
 function compile(tap){
   function node(n,slugs,labels){
     var out={q:n.q,opts:[],slugs:slugs,labels:labels},used={};
@@ -102,7 +107,8 @@ function readLibrary(){
   LIB.areas.forEach(function(a){AREA[a[0]]=a[1]});
   LIB.topics.forEach(function(t){
     TOPIC[t.id]=t; t._tree=compile(t.tap);
-    Object.keys(t.g).forEach(function(g){var e=t.g[g];GUIDE[g]={id:g,topic:t.id,name:e.soc+' '+e.year,e:e}});
+    /* a document can serve 2 topics. Its home is the one that lists its recommendations */
+    Object.keys(t.g).forEach(function(g){var e=t.g[g];if(!GUIDE[g]||t.recs[g]) GUIDE[g]={id:g,topic:t.id,name:e.soc+' '+e.year,e:e}});
     Object.keys(t.recs).forEach(function(g){t.recs[g].forEach(function(r){var p=recParts(r);p.g=g;p.topic=t.id;REC[g+'.'+p.n]=p})});
     (t.view||[]).forEach(function(b){if(blockKind(b)!=='tool') BLOCK[t.id+'/'+slug(blockTitle(b))]=b});
     (t.alert||[]).forEach(function(a){var p=a.split(' | ');ALERT[p[0].trim()]=line(p.slice(1).join(' | '))});
@@ -112,7 +118,7 @@ function readLibrary(){
 function hrefOf(id,slugs){return '#/t/'+id+(slugs&&slugs.length?'/'+slugs.join('/'):'')}
 function doiUrl(e){return e.doi?'https://doi.org/'+e.doi:e.url?safeUrl(e.url):'#'}
 function openUrl(e){return e.pmc?'https://pmc.ncbi.nlm.nih.gov/articles/'+e.pmc+'/':doiUrl(e)}
-function socList(t){return uniq(Object.keys(t.g).map(function(g){return GUIDE[g].name}))}
+function socList(t){return uniq(Object.keys(t.g).map(function(g){var k=GUIDE[g].e.type;return GUIDE[g].name+(k&&!/ review /.test(GUIDE[g].name)?' ('+k.toLowerCase()+')':'')}))}
 function andList(a){return a.length<2?a.join(''):a.length===2?a.join(' and '):a.slice(0,-1).join(', ')+', and '+a[a.length-1]}
 
 /* grades */
@@ -134,7 +140,12 @@ function gradeHtml(g){
 function gradeText(g){var o=gradeInfo(g);return o.label+(o.ev?', '+o.ev.charAt(0).toLowerCase()+o.ev.slice(1):'')}
 function gradesOf(refs){return uniq(refs.filter(function(r){return r.rec&&REC[r.g+'.'+r.rec]}).map(function(r){return REC[r.g+'.'+r.rec].grade}))}
 
-/* citations */
+/* citations. A web article has tables and headings where a PDF has pages */
+function isWeb(g){var G=GUIDE[g];return !!(G&&G.e.web)}
+function place(x){return /^(section|table|figure|box|abstract|bpa|best practice advice|statement|supplement)\b/i.test(x)?x:'under "'+x+'"'}
+function spot(g,x){x=String(x||'');return !x?'':isWeb(g)?place(x):'PDF p. '+x}
+function kindNote(k){return !k?'':/^Expert/.test(k)?'Expert advice, not a graded guideline.':k==='Quality indicators'?'Quality targets, not treatment advice.':k==='Review article'?'A review, not a society guideline.':'Expert consensus, not a graded guideline.'}
+function kindTag(e){return e.type?' <span class="tag kind">'+esc(e.type)+'</span>':''}
 function citeParts(refs){
   var by={},order=[],urls=[];
   refs.forEach(function(r){
@@ -144,7 +155,7 @@ function citeParts(refs){
     var x=r.rec?(REC[r.g+'.'+r.rec]||{}).page:r.p, w=r.w||'';
     if(x||w){var hit=by[r.g].filter(function(y){return y.p===String(x||'')})[0]; if(hit){if(w&&hit.w.indexOf(w)<0) hit.w.push(w)} else by[r.g].push({p:String(x||''),w:w?[w]:[]})}
   });
-  return {g:order.map(function(g){return {g:g,where:by[g].map(function(y){return (y.p?'PDF p. '+y.p:'')+(y.w.length?(y.p?' (':'')+y.w.join(', ')+(y.p?')':''):'')}).filter(Boolean)}}),urls:urls};
+  return {g:order.map(function(g){return {g:g,where:by[g].map(function(y){if(isWeb(g)) return uniq((y.p?[y.p]:[]).concat(y.w)).map(place).join(', ');return (y.p?'PDF p. '+y.p:'')+(y.w.length?(y.p?' (':'')+y.w.join(', ')+(y.p?')':''):'')}).filter(Boolean)}}),urls:urls};
 }
 function citeHtml(refs,plain,bare){
   var c=citeParts(refs),out=c.g.map(function(x){
@@ -179,18 +190,20 @@ function buildIndex(){
     var alias=t.also.join(' '),src=Object.keys(t.g).map(function(g){var e=t.g[g];return e.soc+' '+e.year+' '+e.title}).join(' ');
     add({k:'topic',t:t.title,id:t.id,h:hrefOf(t.id)},[[t.title,10],[t.also.slice(0,2).join(' '),10],[alias,8],[t.lead,4],[src,3],[t.area.map(function(a){return AREA[a]}).join(' '),2]]);
     each(t._tree,function(o){
-      var generic=isGeneric(o.q),ctx=t.title+' '+o.labels.slice(0,-1).join(' '),body='';
-      if(o.kind==='a') body=o.lines.map(function(l){return l.text+' '+l.notes.map(function(n){return n.text}).join(' ')}).join(' ');
+      var generic=isGeneric(o.q),ctx=t.title+' '+o.labels.slice(0,-1).join(' '),body='',later='';
+      /* the first line counts a little more than later lines and notes, which often mention a word in passing */
+      if(o.kind==='a'){body=say(o.lines[0]);later=o.lines.map(function(l,i){return (i?say(l)+' ':'')+l.notes.map(function(n){return n.text}).join(' ')}).join(' ')}
       else if(o.kind==='q') body=o.node.q+' '+o.node.opts.map(function(x){return x.label}).join(' ');
       else body=o.arg;
-      add({k:o.kind==='q'?'q':'a',t:o.label,o:o,id:t.id,h:o.kind==='topic'?'#/t/'+o.arg:hrefOf(t.id,o.slugs),depth:o.slugs.length},[[o.label,10],[generic?'':o.q,7],[ctx,4,1],[body,o.kind==='q'?3:7],[alias,2,1]]);
+      add({k:o.kind==='q'?'q':'a',t:o.label,o:o,id:t.id,h:o.kind==='topic'?'#/t/'+o.arg:hrefOf(t.id,o.slugs),depth:o.slugs.length},[[o.label,10],[generic?'':o.q,7],[ctx,4,1],[body,o.kind==='q'?3:7],[later,6],[alias,2,1]]);
     });
     (t.view||[]).forEach(function(b){
       if(blockKind(b)==='tool') return;
-      var txt=(b.r||[]).join(' ')+' '+(b.i||[]).join(' ')+' '+(b.arms||[]).map(function(a){return a.h+' '+a.i.join(' ')}).join(' ')+' '+(b.c||'');
+      var txt=(b.r||[]).join(' ')+' '+(b.i||[]).join(' ')+' '+(b.arms||[]).map(function(a){return a.h+' '+a.i.join(' ')}).join(' ')+' '+(b.c||'')+' '+(b.note||'');
       add({k:'table',t:blockTitle(b),id:t.id,h:'#/v/'+t.id+'/'+slug(blockTitle(b))},[[blockTitle(b),10],[t.title,4,1],[txt.replace(/@\S+/g,' '),4],[alias,2,1]]);
     });
     (t.differ||[]).forEach(function(d){add({k:'table',differ:1,t:d.q,id:t.id,h:'#/differ/'+t.id+'/'+slug(d.q)},[[d.q,9],[t.title,4,1],[d.a.join(' ').replace(/@\S+/g,' '),4],['societies differ disagree compare',3],[alias,1.5,1]])});
+    NOTES.forEach(function(n){(t[n[0]]||[]).forEach(function(x){var l=line(x),txt=[say(l)].concat(l.notes.map(function(y){return y.text})).join(' ');add({k:'note',note:n[1],t:say(l),id:t.id,h:'#/n/'+t.id+'/'+n[0]},[[txt,6],[t.title,4,1],[alias,1.5,1]])})});
     Object.keys(t.recs).forEach(function(g){t.recs[g].forEach(function(r){var p=recParts(r);add({k:'rec',t:p.text,id:t.id,r:g+'.'+p.n,h:'#/r/'+g+'.'+encodeURIComponent(p.n)},[[p.text,8],[t.title,4,1],[GUIDE[g].name,3,1],[alias,1.5,1]])})});
   });
   TOOLS.forEach(function(x){add({k:'tool',t:x.title,x:x,h:'#/tools/'+x.id},[[x.title,10],[x.use,6],[x.also,6],['calculator score calculate',3]])});
@@ -219,8 +232,9 @@ function search(query){
     var ids=Object.keys(best),idf=Math.log(1+N/(ids.length+4));
     ids.forEach(function(i){score[i]+=best[i]*idf;hits[i]++;if(own[i]) mine[i]++});
   });
-  var need=toks.length,out=[],close=false;
-  while(need>0){for(var i=0;i<N;i++) if(hits[i]>=need) out.push(i); if(out.length) break; need--; close=true}
+  /* take the entries that match the most words. Notes are weighed apart, so a passing mention in one does not hide the answers */
+  function level(note){for(var n=toks.length;n>0;n--){var a=[];for(var i=0;i<N;i++) if(hits[i]>=n&&(DOCS[i].k==='note')===note) a.push(i);if(a.length) return [n,a]}return [0,[]]}
+  var A=level(false),B=level(true),out=B[0]>=A[0]?A[1].concat(B[1]):A[1],close=out.length>0&&Math.max(A[0],B[0])<toks.length;
   var nq=toks.join(' ');
   out=out.map(function(i){
     var d=DOCS[i],s=score[i]/toks.length;
@@ -232,7 +246,7 @@ function search(query){
   /* entries that match only through their topic step aside when others match by their own words */
   var strong={};out.forEach(function(x){if(x.own) strong[x.d.k]=1});
   out=out.filter(function(x){return x.own||x.d.k==='topic'||!(strong[x.d.k]||(x.d.k==='q'&&strong.a)||(x.d.k==='a'&&strong.q))});
-  return {docs:out,toks:toks,close:close||fuzzyUsed,marks:uniq(marks)};
+  return {docs:out,toks:toks,close:close||fuzzyUsed,marks:uniq(marks),notesFirst:B[0]>A[0]};
 }
 function markText(s,marks){
   if(!marks||!marks.length) return tx(s);
@@ -270,7 +284,7 @@ function diffHtml(d){
 }
 function recLi(key,marks){
   var r=REC[key]; if(!r) return '';
-  return '<li><a class="rec" href="#/r/'+esc(r.g)+'.'+encodeURIComponent(r.n)+'">'+markText(r.text,marks)+'</a><div class="g">'+gradeHtml(r.grade)+'<span>'+esc(GUIDE[r.g].name)+', '+esc(numName(r))+', PDF p. '+esc(r.page)+'</span></div>'+(ALERT[key]?alertHtml(ALERT[key]):'')+'</li>';
+  return '<li><a class="rec" href="#/r/'+esc(r.g)+'.'+encodeURIComponent(r.n)+'">'+markText(r.text,marks)+'</a><div class="g">'+gradeHtml(r.grade)+'<span>'+esc(GUIDE[r.g].name)+', '+esc(numName(r))+', '+esc(spot(r.g,r.page))+'</span></div>'+(ALERT[key]?alertHtml(ALERT[key]):'')+'</li>';
 }
 function numName(r){return (/^(GS|KC|BPA|GPS)/.test(r.grade)?'statement ':'recommendation ')+r.n}
 function newerHtml(t,open){
@@ -278,10 +292,10 @@ function newerHtml(t,open){
   var names=uniq(a.map(function(n){return n.soc+' '+n.year}));
   return '<details class="warn"'+(open?' open':'')+'><summary><span>'+esc(andList(names))+(names.length>1?' are':' is')+' newer, and not in here yet</span>'+I.chev+'</summary><ul>'+a.map(extLi).join('')+'</ul></details>';
 }
-function extLi(n){return '<li><a href="'+esc(openUrl(n))+'" target="_blank" rel="noopener">'+esc(n.soc+' '+n.year+', '+n.title)+'</a>'+(n.note?'<br>'+esc(n.note):'')+'<span class="cite block">'+esc(n.cite)+'</span></li>'}
+function extLi(n){return '<li><a href="'+esc(openUrl(n))+'" target="_blank" rel="noopener">'+esc(n.soc+' '+n.year+', '+n.title)+'</a>'+kindTag(n)+(n.note?'<br>'+esc(n.note):'')+'<span class="cite block">'+esc(n.cite)+(n.pmc?', free full text':'')+'</span></li>'}
 function checkLine(t,key,raw){
   var c=reviewOf(t.id,key,raw);
-  return c?'<span class="dot ok"></span>Checked against the PDF'+(c.date?' '+shortDate(c.date):'')+(c.by?' by '+esc(c.by):''):'<span class="dot"></span>Not yet checked by a clinician';
+  return c?'<span class="dot ok"></span>Checked against the source'+(c.date?' '+shortDate(c.date):'')+(c.by?' by '+esc(c.by):''):'<span class="dot"></span>Not yet checked by a clinician';
 }
 function trailHtml(t,steps,tip){
   if(!steps.length) return '';
@@ -294,20 +308,21 @@ function dyeHtml(op,t){
   if(same){
     var l0=op.lines[0],G=GUIDE[l0.refs[0].g],g0=gradesOf(l0.refs);
     op.lines.forEach(function(l){var w=citeParts(l.refs).g[0].where.map(function(s,i){return i?s.replace('PDF ',''):s});
-      h+='<div class="line"><p class="big">'+tx(l.text)+'</p>'+l.notes.map(function(n){return '<p class="note">'+withCiteDye(n)+'</p>'}).join('')+'<p class="meta">'+esc(andList(w))+'</p></div>'});
+      h+='<div class="line">'+whenHtml(l)+'<p class="big">'+tx(l.text)+'</p>'+l.notes.map(function(n){return '<p class="note">'+withCiteDye(n)+'</p>'}).join('')+'<p class="meta">'+esc(andList(w))+'</p></div>'});
     return h+'<div class="line"><p class="meta" style="margin-top:0">'+(g0.length?g0.slice(0,3).map(gradeHtml).join('<br>'):'<span class="grade">'+fromWhere(l0.refs)+'</span>')+'<br><a href="'+esc(openUrl(G.e))+'" target="_blank" rel="noopener">'+esc(G.name)+'</a> for every line above</p></div></section>';
   }
   op.lines.forEach(function(l){
     var gs=gradesOf(l.refs),pageOnly=!gs.length&&l.refs.some(function(r){return !r.url});
-    h+='<div class="line"><p class="big'+(l.text.length>95?' long':'')+'">'+tx(l.text)+'</p>'+
+    h+='<div class="line">'+whenHtml(l)+'<p class="big'+(l.text.length>95?' long':'')+'">'+tx(l.text)+'</p>'+
        (many?'':l.notes.map(function(n){return '<p class="note">'+withCiteDye(n)+'</p>'}).join(''))+
        '<p class="meta">'+gs.slice(0,3).map(gradeHtml).join('<br>')+(pageOnly?'<span class="grade">'+fromWhere(l.refs)+'</span>':'')+(gs.length||pageOnly?'<br>':'')+citeHtml(l.refs)+'</p>'+
        (many?l.notes.map(function(n){return '<p class="note">'+withCiteDye(n)+'</p>'}).join(''):'')+'</div>';
   });
   return h+'</section>';
 }
+function whenHtml(l){return l.when?'<p class="when">'+tx(l.when)+'</p>':''}
 function withCiteDye(n){return tx(n.text)+(n.refs.length?' <span class="meta">'+citeHtml(n.refs)+'</span>':'')}
-function fromWhere(refs){var w=refs.map(function(r){return r.w||''}).filter(Boolean)[0];return w?'From '+esc(w.charAt(0).toUpperCase()+w.slice(1))+', not a graded statement':'From the text, not a graded statement'}
+function fromWhere(refs){var w=refs.map(function(r){return isWeb(r.g)&&!/^(table|figure|box)\b/i.test(r.w||'')?'':r.w||''}).filter(Boolean)[0];return w?'From '+esc(w.charAt(0).toUpperCase()+w.slice(1))+', not a graded statement':'From the text, not a graded statement'}
 function actions(title,sub,text){
   var h=location.hash,on=pins().some(function(p){return p.h===h});
   return '<div class="acts"><button class="act" data-do="copy" data-text="'+esc(text)+'">'+I.copy+'Copy</button><button class="act" data-do="pin" aria-pressed="'+on+'" data-t="'+esc(title)+'" data-s="'+esc(sub)+'">'+I.star.replace(/22/g,'20')+'<span>'+(on?'Saved':'Save')+'</span></button><button class="act" data-do="share" data-t="'+esc(title)+'">'+I.share+'Share</button>'+(ghBase()?'<a class="act" target="_blank" rel="noopener" href="'+esc(ghBase()+'/issues/new?title='+encodeURIComponent('Check: '+title+' ('+sub+')')+'&body='+encodeURIComponent('Page: '+location.href+'\n\nWhat looks wrong:\n\nWhat the guideline says, with the page:\n'))+'">Report an error</a>':'')+'</div>';
@@ -343,7 +358,7 @@ function treeHtml(t,n){
   return '<ul>'+n.opts.map(function(o){
     var head='<a href="'+esc(o.kind==='topic'?'#/t/'+o.arg:hrefOf(t.id,o.slugs))+'">'+tx(o.label)+'</a>';
     if(o.kind==='q') return '<li>'+head+(isGeneric(o.node.q)?'':'<span class="q">'+esc(o.node.q)+'</span>')+treeHtml(t,o.node)+'</li>';
-    if(o.kind==='a') return '<li>'+head+o.lines.map(function(l){return '<span class="r">'+tx(l.text)+'</span>'}).join('')+'</li>';
+    if(o.kind==='a') return '<li>'+head+o.lines.map(function(l){return '<span class="r">'+(l.when?'<span class="w">'+tx(l.when)+'.</span> ':'')+tx(l.text)+'</span>'}).join('')+'</li>';
     return '<li>'+head+'<span class="q">'+esc(o.kind==='tool'?'Calculator':o.kind==='topic'?'See '+(TOPIC[o.arg]||{title:o.arg}).title:'Table')+'</span></li>';
   }).join('')+'</ul>';
 }
@@ -355,55 +370,67 @@ function recList(t){
 }
 function sourceHtml(t){
   var c=reviewCount(t);
-  return '<p class="small" style="margin-bottom:6px">'+(c.done===c.all?'<span class="dot ok"></span>Every item was checked against the PDF.':c.done?'<span class="dot"></span>'+c.done+' of '+c.all+' items checked against the PDF.':'<span class="dot"></span>Not yet checked against the PDF by a clinician.')+'</p><ul class="lib">'+Object.keys(t.g).map(function(g){return sourceLi(g)}).join('')+'</ul>'+
+  return '<p class="small" style="margin-bottom:6px">'+(c.done===c.all?'<span class="dot ok"></span>Every item was checked against the source.':c.done?'<span class="dot"></span>'+c.done+' of '+c.all+' items checked against the source.':'<span class="dot"></span>Not yet checked against the source by a clinician.')+'</p><ul class="lib">'+Object.keys(t.g).map(function(g){return sourceLi(g,t.g[g])}).join('')+'</ul>'+
    (t.older?'<h3>Replaced versions</h3><ul class="lib">'+t.older.map(extLi).join('')+'</ul>':'')+
-   '<div class="btns"><a class="btn alt" href="#/review/'+t.id+'">Check against the PDF</a><a class="btn alt" href="#/update/'+t.id+'">Edit or replace</a></div>';
+   '<div class="btns"><a class="btn alt" href="#/review/'+t.id+'">Check against the source</a><a class="btn alt" href="#/update/'+t.id+'">Edit or replace</a></div>';
 }
-function sourceLi(g){
-  var G=GUIDE[g],e=G.e;
+function sourceLi(g,own){
+  var G=GUIDE[g],e=own||G.e;
   return '<li><a class="h" href="'+esc(doiUrl(e))+'" target="_blank" rel="noopener">'+esc(e.title)+'</a><span class="cite block">'+esc(G.name)+(e.note?', '+esc(e.note):'')+'. '+esc(e.cite)+(e.pages?'. '+plural(+e.pages,'page')+' in the PDF':'')+'</span>'+
+   (e.type?'<span class="small" style="display:block"><strong>'+esc(e.type)+'.</strong> '+kindNote(e.type)+'</span>':'')+
+   (e.web?'<span class="small quiet" style="display:block">Read from the free full text, so lines cite a table or heading instead of a PDF page.</span>':'')+
    (e.why?'<span class="small" style="display:block;margin-top:4px"><strong>'+(e.status==='older'?'Older document.':'Partly replaced.')+'</strong> '+esc(e.why)+'</span>':'')+
    (e.pmc?'<span class="small" style="display:block"><a href="'+esc(openUrl(e))+'" target="_blank" rel="noopener">Free full text</a></span>':'')+
    (e.fix?'<span class="small" style="display:block">'+e.fix.map(function(d,i){return '<a href="https://doi.org/'+esc(d)+'" target="_blank" rel="noopener">Published correction'+(e.fix.length>1?' '+(i+1):'')+'</a>'}).join(', ')+'</span>':'')+'</li>';
 }
 
 /* ---------- pages ---------- */
+function countText(){var a=Object.keys(GUIDE),k=a.filter(function(g){return GUIDE[g].e.type}).length;return plural(a.length-k,'society guideline')+(k?' and '+plural(k,'expert review or similar document','expert reviews and similar documents'):'')}
 function pageHome(){
-  var p=pins(),r=recents().filter(function(x){return !p.some(function(y){return y.h===x.h})}).slice(0,4),nG=Object.keys(GUIDE).length,h='';
+  var p=pins(),r=recents().filter(function(x){return !p.some(function(y){return y.h===x.h})}).slice(0,4),h='';
   var link=function(x){return row({h:x.h,t:esc(x.t),sub:esc(x.s||'')})};
   if(p.length) h+='<h2>Saved</h2>'+rows(p.slice(0,6).map(link))+(p.length>6?'<a class="more" href="#/saved">All '+p.length+' saved</a>':'');
   if(r.length) h+='<h2>Recent</h2>'+rows(r.map(link));
   h+='<h2>Common decisions</h2>'+rows((LIB.starts||[]).map(function(s){return row({h:s.h,t:esc(s.t),sub:esc(s.s)})}));
   h+='<h2>By organ</h2><div class="chips">'+LIB.areas.map(function(a){return '<a class="chip" href="#/browse/'+a[0]+'">'+esc(a[1])+'</a>'}).join('')+'</div>';
   var c=libraryCheck();
-  h+='<div class="foot"><p>'+nG+' society guidelines in '+LIB.topics.length+' topics, updated '+shortDate(LIB.date)+'. '+(c.done?c.done.toLocaleString()+' of '+c.all.toLocaleString()+' items checked against the PDFs by a clinician.':'Entries have not been checked against the PDFs by a clinician yet.')+'</p><p>Paraphrased for quick reference. Not affiliated with any society, and not a substitute for judgment. <a href="#/about">About and grades</a></p></div>';
+  h+='<div class="foot"><p>'+countText()+' in '+LIB.topics.length+' topics, updated '+shortDate(LIB.date)+'. '+(c.done?c.done.toLocaleString()+' of '+c.all.toLocaleString()+' items checked against the sources by a clinician.':'Entries have not been checked against the sources by a clinician yet.')+'</p><p>Paraphrased for quick reference. Not affiliated with any society, and not a substitute for judgment. <a href="#/about">About and grades</a></p></div>';
   return {title:'GI Guidelines',html:h,home:true};
 }
 var FILTER='all';
+/* of several steps, show the one that matches the search */
+function bestLine(o,m){
+  var L=o.lines,set={},b=L[0],n=0;
+  (m||[]).forEach(function(x){set[x]=1});
+  L.forEach(function(l){var c=uniq(words(say(l)).split(' ')).filter(function(w){return set[w]}).length;if(c>n){n=c;b=l}});
+  return b;
+}
 function resultRow(x,m){
   var d=x.d,t=TOPIC[d.id];
   if(d.k==='topic') return row({icon:I.book,h:d.h,t:markText(d.t,m),sub:esc(andList(socList(t)))});
   if(d.k==='rec'){var r=REC[d.r];return row({icon:I.rec,h:d.h,t:'<span style="font-weight:560">'+markText(r.text,m)+'</span>',sub:esc(GUIDE[r.g].name+', '+gradeText(r.grade).replace(/ recommendation/,'').toLowerCase())})}
   if(d.k==='tool') return row({icon:I.calc,h:d.h,t:markText(d.t,m),sub:esc(d.x.use)});
+  if(d.k==='note') return row({icon:I.note,h:d.h,t:'<span style="font-weight:560">'+markText(d.t,m)+'</span>',sub:esc(d.note+', '+t.title)});
   if(d.k==='table') return row({icon:d.differ?I.differ:I.table,h:d.h,t:markText(d.t,m),sub:esc(d.differ?'Societies compared, ':'')+esc(t.title)});
   var o=d.o,crumbs=[t.title].concat(o.labels.slice(0,-1)).join(' / '),ask=isGeneric(o.q)||o.slugs.length<2||o.q.length>70?'':'<span style="font-weight:450">'+tx(o.q)+(/\?$/.test(o.q)?'':',')+'</span> ';
-  var ans=o.kind==='a'?o.lines[0].text+(o.lines.length>1?' (and '+(o.lines.length-1)+' more)':''):o.kind==='q'?'':o.kind==='tool'?'Opens a calculator':o.kind==='t'?'Opens a table':'Opens '+(TOPIC[o.arg]||{title:''}).title;
+  var ans=o.kind==='a'?say(bestLine(o,m))+(o.lines.length>1?' (and '+(o.lines.length-1)+' more)':''):o.kind==='q'?'':o.kind==='tool'?'Opens a calculator':o.kind==='t'?'Opens a table':'Opens '+(TOPIC[o.arg]||{title:''}).title;
   return row({icon:o.kind==='q'?I.q:I.a,h:d.h,top:esc(crumbs),t:ask+markText(o.label,m),ans:ans?markText(ans,m):'',sub:o.kind==='q'?plural(o.node.opts.length,'choice'):''});
 }
 function pageSearch(q){
-  var R=search(q),g={q:[],rec:[],topic:[],table:[]};
+  var R=search(q),g={q:[],rec:[],topic:[],table:[],note:[]};
   R.docs.forEach(function(x){var k=x.d.k;g[k==='a'?'q':k==='tool'?'table':k].push(x)});
-  var names={q:'Questions',topic:'Guidelines',rec:'Recommendations',table:'Tables and calculators'},n=function(k){return g[k].length};
+  var names={q:'Questions',topic:'Guidelines',rec:'Recommendations',table:'Tables and calculators',note:'Worth knowing'},n=function(k){return g[k].length};
   if(FILTER!=='all'&&!n(FILTER)) FILTER='all';
   var h='<h1 class="vh">Search results for '+esc(q)+'</h1><p class="vh" role="status">'+plural(R.docs.length,'result')+'</p>';
   if(!R.docs.length) return {title:'Search',html:h+'<p style="margin-top:18px;font-weight:650">Nothing matches '+esc('"'+q+'"')+'.</p><p class="quiet" style="margin-top:6px">Try one word, such as the disease, the test, or the medication. Generic names work better than brand names.</p><h2>By organ</h2><div class="chips">'+LIB.areas.map(function(a){return '<a class="chip" href="#/browse/'+a[0]+'">'+esc(a[1])+'</a>'}).join('')+'</div>'};
-  h+='<div class="scroll-x" role="group" aria-label="Show">'+['all','q','topic','rec','table'].filter(function(k){return k==='all'||n(k)}).map(function(k){return '<button class="chip" data-do="filter" data-k="'+k+'" aria-pressed="'+(FILTER===k)+'">'+(k==='all'?'All':names[k]+' '+n(k))+'</button>'}).join('')+'</div>';
+  h+='<div class="scroll-x" role="group" aria-label="Show">'+['all','q','topic','rec','table','note'].filter(function(k){return k==='all'||n(k)}).map(function(k){return '<button class="chip" data-do="filter" data-k="'+k+'" aria-pressed="'+(FILTER===k)+'">'+(k==='all'?'All':names[k]+' '+n(k))+'</button>'}).join('')+'</div>';
   if(R.close) h+='<p class="quiet small" style="margin-top:10px">No exact match. These are close.</p>';
   if(FILTER!=='all'){h+='<div style="margin-top:12px">'+rows(g[FILTER].slice(0,60).map(function(x){return resultRow(x,R.marks)}))+'</div>';if(n(FILTER)>60) h+='<p class="quiet small" style="margin-top:10px">Showing the best 60. Add a word to narrow it.</p>';return {title:'Search',html:h}}
   /* a topic that carries the search word in its name or synonyms leads, with its opening choices */
   var top=g.topic[0],lead=top&&R.toks.length<5&&namesTopic(TOPIC[top.d.id],R.toks);
   /* questions lead unless another group is clearly the better match */
-  var lean={q:1.6,topic:1.15,table:1.2,rec:1},peak=function(k){return g[k].length?g[k][0].s*lean[k]:0},order=['q','topic','rec','table'].sort(function(a,b){return peak(b)-peak(a)}),lim={q:7,topic:4,rec:5,table:4};
+  var lean={q:1.6,topic:1.15,table:1.2,rec:1,note:.8},peak=function(k){return g[k].length?g[k][0].s*lean[k]:0},order=['q','topic','rec','table','note'].sort(function(a,b){return peak(b)-peak(a)}),lim={q:7,topic:4,rec:5,table:4,note:3};
+  if(R.notesFirst) order=['note'].concat(order.filter(function(k){return k!=='note'}));
   var named=g.table.filter(function(x){return x.d.k==='tool'&&R.toks.every(function(k){return starts(words(x.d.t).split(' '),k)})});
   if(named.length){h+='<h2>'+(named.length>1?'Calculators':'Calculator')+'</h2>'+rows(named.slice(0,3).map(function(x){return resultRow(x,R.marks)}));g.table=g.table.filter(function(x){return named.indexOf(x)<0})}
   if(lead){
@@ -422,7 +449,7 @@ function namesTopic(t,toks){
   var title=words(t.title).split(' ');
   if(toks.every(function(k){return starts(title,k)})) return true;
   /* a synonym counts when no answer in the topic uses it as a word of its own */
-  if(!t._own){t._own={};var own=function(s){words(s).split(' ').forEach(function(w){t._own[w]=1})};each(t._tree,function(o){own(o.label+' '+(o.lines||[]).map(function(l){return l.text+' '+l.notes.map(function(n){return n.text}).join(' ')}).join(' '))});Object.keys(t.recs).forEach(function(g){t.recs[g].forEach(function(r){own(recParts(r).text)})});(t.view||[]).forEach(function(b){own((b.r||[]).concat(b.i||[]).join(' '))})}
+  if(!t._own){t._own={};var own=function(s){words(s).split(' ').forEach(function(w){t._own[w]=1})};each(t._tree,function(o){own(o.label+' '+(o.lines||[]).map(function(l){return say(l)+' '+l.notes.map(function(n){return n.text}).join(' ')}).join(' '))});Object.keys(t.recs).forEach(function(g){t.recs[g].forEach(function(r){own(recParts(r).text)})});(t.view||[]).forEach(function(b){own((b.r||[]).concat(b.i||[]).join(' '))})}
   var also=words(t.also.join(' ')).split(' '),first=words(t.also.slice(0,2).join(' ')).split(' ');
   if(toks.every(function(k){return starts(title,k)||first.indexOf(k)>=0})) return true;
   return toks.every(function(k){return starts(title,k)||(starts(also,k)&&!t._own[k])});
@@ -463,7 +490,7 @@ function leafHtml(t,R){
     o.lines.forEach(function(l){refs=refs.concat(l.refs)});
     h+=dyeHtml(o,t);
     alertsFor(refs).forEach(function(a){h+=alertHtml(a)});
-    var txt=o.lines.map(function(l){return l.text+(l.notes.length?'. '+l.notes.map(function(n){return n.text}).join(' '):'')+' ('+uniq([citeText(l.refs)].concat(gradesOf(l.refs).map(function(g){return gradeText(g).toLowerCase()}))).filter(Boolean).join(', ')+')'}).join('\n');
+    var txt=o.lines.map(function(l){return say(l)+(l.notes.length?'. '+l.notes.map(function(n){return n.text}).join(' '):'')+' ('+uniq([citeText(l.refs)].concat(gradesOf(l.refs).map(function(g){return gradeText(g).toLowerCase()}))).filter(Boolean).join(', ')+')'}).join('\n');
     var links=uniq(refs.filter(function(r){return GUIDE[r.g]}).map(function(r){return doiUrl(GUIDE[r.g].e)}));
     h+=actions(o.label,[t.title].concat(o.labels.slice(0,-1)).join(' / '),[t.title].concat(o.labels).join(', ')+'\n'+txt+'\n'+links.join('\n'));
     h+='<p class="small quiet">'+checkLine(t,'tap:'+o.slugs.join('/'),o.raw.join('\n'))+'</p>'+newerHtml(t);
@@ -493,18 +520,18 @@ function pageRec(key){
   var r=REC[key]; if(!r) return pageLost();
   var t=TOPIC[r.topic],G=GUIDE[r.g],list=t.recs[r.g].map(function(x){return recParts(x).n}),i=list.indexOf(r.n),uses=USES[key]||[];
   remember(r.text,G.name+', '+t.title);
-  var h='<a class="crumb" href="#/t/'+t.id+'">'+esc(t.title)+'</a><h1 class="vh" tabindex="-1">'+esc(G.name+' '+numName(r))+'</h1><section class="dye"><p class="big'+(r.text.length>95?' long':'')+'">'+tx(r.text)+'</p><p class="meta">'+gradeHtml(r.grade)+'<br><a href="'+esc(openUrl(G.e))+'" target="_blank" rel="noopener">'+esc(G.name)+'</a>, '+esc(numName(r))+', PDF p. '+esc(r.page)+'</p></section>';
+  var h='<a class="crumb" href="#/t/'+t.id+'">'+esc(t.title)+'</a><h1 class="vh" tabindex="-1">'+esc(G.name+' '+numName(r))+'</h1><section class="dye"><p class="big'+(r.text.length>95?' long':'')+'">'+tx(r.text)+'</p><p class="meta">'+gradeHtml(r.grade)+'<br><a href="'+esc(openUrl(G.e))+'" target="_blank" rel="noopener">'+esc(G.name)+'</a>, '+esc(numName(r))+', '+esc(spot(r.g,r.page))+'</p></section>';
   if(ALERT[key]) h+=alertHtml(ALERT[key]);
-  h+=actions(r.text.slice(0,70),G.name+', '+t.title,r.text+' ('+G.name+', '+numName(r)+', PDF p. '+r.page+', '+gradeText(r.grade).toLowerCase()+')\n'+doiUrl(G.e));
+  h+=actions(r.text.slice(0,70),G.name+', '+t.title,r.text+' ('+G.name+', '+numName(r)+', '+spot(r.g,r.page)+', '+gradeText(r.grade).toLowerCase()+')\n'+doiUrl(G.e));
   h+='<p class="small quiet">'+checkLine(t,key,r.raw)+'</p>'+newerHtml(t);
-  if(uses.length) h+='<h2>Where this fits</h2>'+rows(uses.map(function(o){return row({icon:I.a,h:hrefOf(t.id,o.slugs),top:esc([t.title].concat(o.labels.slice(0,-1)).join(' / ')),t:esc(o.label)})}));
+  if(uses.length) h+='<h2>Where this fits</h2>'+rows(uses.map(function(o){return row({icon:I.a,h:hrefOf(o.topic,o.slugs),top:esc([TOPIC[o.topic].title].concat(o.labels.slice(0,-1)).join(' / ')),t:esc(o.label)})}));
   h+='<h2>In '+esc(G.name)+'</h2>'+rows([list[i-1],list[i+1]].filter(function(x){return x!=null}).map(function(n){var x=REC[r.g+'.'+n];return row({h:'#/r/'+r.g+'.'+encodeURIComponent(n),t:'<span style="font-weight:560">'+esc(x.text)+'</span>',sub:esc(numName(x))})}).concat(row({h:'#/g/'+r.g,t:'All '+list.length+' from this guideline'})));
   return {title:G.name+' '+numName(r),html:h};
 }
 function pageGuide(g){
   var G=GUIDE[g]; if(!G) return pageLost();
-  var t=TOPIC[G.topic];
-  return {title:G.name+', '+t.title,html:'<a class="crumb" href="#/t/'+t.id+'">'+esc(t.title)+'</a><h1 class="page" tabindex="-1">'+esc(G.name)+'</h1><ul class="lib" style="margin-top:6px">'+sourceLi(g)+'</ul>'+newerHtml(t)+'<h2>Recommendations <span class="n">'+t.recs[g].length+'</span></h2><ul class="recs">'+t.recs[g].map(function(r){return recLi(g+'.'+recParts(r).n)}).join('')+'</ul>'};
+  var t=TOPIC[G.topic],also=LIB.topics.filter(function(x){return x!==t&&x.g[g]});
+  return {title:G.name+', '+t.title,html:'<a class="crumb" href="#/t/'+t.id+'">'+esc(t.title)+'</a><h1 class="page" tabindex="-1">'+esc(G.name)+'</h1><ul class="lib" style="margin-top:6px">'+sourceLi(g)+'</ul>'+newerHtml(t)+(also.length?'<p class="small">Also used in '+also.map(function(x){return '<a href="#/t/'+x.id+'">'+esc(x.title)+'</a>'}).join(', ')+'.</p>':'')+'<h2>Recommendations <span class="n">'+t.recs[g].length+'</span></h2><ul class="recs">'+t.recs[g].map(function(r){return recLi(g+'.'+recParts(r).n)}).join('')+'</ul>'};
 }
 function pageBrowse(a){
   var nd=LIB.topics.reduce(function(s,t){return s+(t.differ||[]).length},0);
@@ -512,6 +539,11 @@ function pageBrowse(a){
   var all=a==='all',list=LIB.topics.filter(function(t){return all||t.area.indexOf(a)>=0}).slice().sort(function(x,y){return x.title.toLowerCase()<y.title.toLowerCase()?-1:1});
   if(!list.length) return pageLost();
   return {title:all?'All topics':AREA[a],tab:'browse',html:'<a class="crumb" href="#/browse">Browse</a><h1 class="page" tabindex="-1">'+esc(all?'All topics':AREA[a])+'</h1><div style="margin-top:14px">'+rows(list.map(function(t){return row({h:hrefOf(t.id),t:esc(t.title),sub:esc(andList(socList(t)))})}))+'</div>'};
+}
+function pageNote(id,k){
+  var t=TOPIC[id],n=NOTES.filter(function(x){return x[0]===k})[0]; if(!t||!n||!t[k]) return pageLost();
+  remember(n[1],t.title);
+  return {title:n[1]+', '+t.title,html:'<a class="crumb" href="#/t/'+id+'">'+esc(t.title)+'</a><h1 class="page" tabindex="-1">'+esc(n[1])+'</h1><div style="margin-top:12px">'+pts(t[k])+'</div>'+newerHtml(t)};
 }
 function pageDiffer(id,s){
   if(id&&s){
@@ -562,11 +594,11 @@ function pageTool(id){
 /* library */
 function pageLibrary(){
   var c=libraryCheck(),nn=todo().length,d=draftCount();
-  return {title:'Library',tab:'library',html:'<h1 class="page" tabindex="-1">Library</h1><p class="lede">'+Object.keys(GUIDE).length+' guidelines in '+LIB.topics.length+' topics. Updated '+shortDate(LIB.date)+'.</p><div style="margin-top:16px">'+rows([
+  return {title:'Library',tab:'library',html:'<h1 class="page" tabindex="-1">Library</h1><p class="lede">'+countText().replace(/^./,function(c){return c.toUpperCase()})+' in '+LIB.topics.length+' topics. Updated '+shortDate(LIB.date)+'.</p><div style="margin-top:16px">'+rows([
     row({h:'#/library/included',t:'Guidelines included',sub:'By society, with links and status'}),
     row({h:'#/library/todo',t:'Guidelines to add',sub:nn+' newer or missing documents'}),
     row({h:'#/update',t:'Add or replace a guideline',sub:d?plural(d,'unsaved change')+' on this device':'Paste a topic file, check it, and save'}),
-    row({h:'#/review',t:'Check entries against the PDFs',sub:c.done.toLocaleString()+' of '+c.all.toLocaleString()+' items checked'}),
+    row({h:'#/review',t:'Check entries against the sources',sub:c.done.toLocaleString()+' of '+c.all.toLocaleString()+' items checked'}),
     row({h:'#/saved',t:'Saved on this device',sub:plural(pins().length,'item')}),
     row({h:'#/about',t:'About and grades'})])+'</div>'+saveBar()};
 }
@@ -575,8 +607,9 @@ function pageIncluded(){
   var gs=Object.keys(GUIDE).map(function(g){return GUIDE[g]}),socs={};
   gs.forEach(function(G){G.e.soc.split('/').forEach(function(s){socs[s]=(socs[s]||0)+1})});
   var names=Object.keys(socs).sort(function(a,b){return socs[b]-socs[a]||(a<b?-1:1)});
-  var list=gs.filter(function(G){return SOC==='all'||G.e.soc.split('/').indexOf(SOC)>=0}).sort(function(a,b){return b.e.year-a.e.year||(TOPIC[a.topic].title<TOPIC[b.topic].title?-1:1)});
-  return {title:'Guidelines included',tab:'library',html:'<a class="crumb" href="#/library">Library</a><h1 class="page" tabindex="-1">Guidelines included</h1><div class="scroll-x" style="margin-top:12px">'+['all'].concat(names).map(function(s){return '<button class="chip" data-do="soc" data-s="'+esc(s)+'" aria-pressed="'+(SOC===s)+'">'+(s==='all'?'All '+gs.length:esc(s)+' '+socs[s])+'</button>'}).join('')+'</div><div style="margin-top:10px">'+rows(list.map(function(G){return row({h:'#/g/'+G.id,t:esc(TOPIC[G.topic].title)+(G.e.note?'<span class="sub">'+esc(G.e.note)+'</span>':''),sub:esc(G.name)+(G.e.status?', '+(G.e.status==='older'?'older document':'partly replaced'):'')+(TOPIC[G.topic].newer?', newer document listed':'')})}))+'</div>'};
+  var nk=gs.filter(function(G){return G.e.type}).length;
+  var list=gs.filter(function(G){return SOC==='all'||(SOC==='~'?!!G.e.type:G.e.soc.split('/').indexOf(SOC)>=0)}).sort(function(a,b){return b.e.year-a.e.year||(TOPIC[a.topic].title<TOPIC[b.topic].title?-1:1)});
+  return {title:'Guidelines included',tab:'library',html:'<a class="crumb" href="#/library">Library</a><h1 class="page" tabindex="-1">Guidelines included</h1><div class="scroll-x" style="margin-top:12px">'+['all'].concat(nk?['~']:[],names).map(function(s){return '<button class="chip" data-do="soc" data-s="'+esc(s)+'" aria-pressed="'+(SOC===s)+'">'+(s==='all'?'All '+gs.length:s==='~'?'Not guidelines '+nk:esc(s)+' '+socs[s])+'</button>'}).join('')+'</div><div style="margin-top:10px">'+rows(list.map(function(G){return row({h:'#/g/'+G.id,t:esc(TOPIC[G.topic].title)+(G.e.note?'<span class="sub">'+esc(G.e.note)+'</span>':''),sub:esc(G.name)+(G.e.type?', '+esc(G.e.type.toLowerCase()):'')+(G.e.status?', '+(G.e.status==='older'?'older document':'partly replaced'):'')+(TOPIC[G.topic].newer?', newer document listed':'')})}))+'</div>'};
 }
 function todo(){
   var seen={},out=[];
@@ -585,23 +618,31 @@ function todo(){
   function push(n,t,k){var id=n.doi||n.title;if(seen[id]){if(t) seen[id].topics.push(t);return}seen[id]={n:n,k:k,topics:t?[t]:[]};out.push(seen[id])}
   return out;
 }
+var TODO='all';
 function pageTodo(){
-  var L=todo(),li=function(x){return '<li><a class="h" href="'+esc(openUrl(x.n))+'" target="_blank" rel="noopener">'+esc(x.n.soc+' '+x.n.year+', '+x.n.title)+'</a>'+(x.n.note?'<span class="small" style="display:block">'+esc(x.n.note)+'</span>':'')+'<span class="cite block">'+esc(x.n.cite)+(x.topics.length?'. For '+x.topics.map(function(t){return '<a href="#/t/'+t.id+'">'+esc(t.title)+'</a>'}).join(', '):'')+'</span></li>'},by=function(k){return L.filter(function(x){return x.k===k})},groups=uniq((LIB.missing||[]).map(function(n){return n.group}));
-  return {title:'Guidelines to add',tab:'library',html:'<a class="crumb" href="#/library">Library</a><h1 class="page" tabindex="-1">Guidelines to add</h1><p class="lede">None of these are in the answers yet. Start with the newer ones, since they may change an answer.</p><h2>Newer than an entry here <span class="n">'+by('newer').length+'</span></h2><ul class="lib">'+by('newer').map(li).join('')+'</ul><h2>Topics with no entry yet <span class="n">'+groups.length+'</span></h2>'+groups.map(function(g){return '<h3>'+esc(g)+'</h3><ul class="lib">'+by('missing').filter(function(x){return x.n.group===g}).map(li).join('')+'</ul>'}).join('')+'<h2>Other societies and related documents <span class="n">'+by('more').length+'</span></h2><ul class="lib">'+by('more').map(li).join('')+'</ul>'};
+  var A=todo(),n=function(f){return A.filter(function(x){return f==='all'||(f==='x')===!!x.n.type}).length};
+  var L=A.filter(function(x){return TODO==='all'||(TODO==='x')===!!x.n.type}),by=function(k){return L.filter(function(x){return x.k===k})};
+  var li=function(x){return '<li><a class="h" href="'+esc(openUrl(x.n))+'" target="_blank" rel="noopener">'+esc(x.n.soc+' '+x.n.year+', '+x.n.title)+'</a>'+kindTag(x.n)+(x.n.note?'<span class="small" style="display:block">'+esc(x.n.note)+'</span>':'')+'<span class="cite block">'+esc(x.n.cite)+(x.n.pmc?', free full text':'')+(x.topics.length?'. For '+x.topics.map(function(t){return '<a href="#/t/'+t.id+'">'+esc(t.title)+'</a>'}).join(', '):'')+'</span></li>'};
+  var ul=function(a){return '<ul class="lib">'+a.map(li).join('')+'</ul>'},miss=by('missing'),more=by('more'),groups=uniq(miss.map(function(x){return x.n.group})).sort(function(a,b){return a.toLowerCase()<b.toLowerCase()?-1:1});
+  var h='<a class="crumb" href="#/library">Library</a><h1 class="page" tabindex="-1">Guidelines to add</h1><p class="lede">None of these are in the answers yet. Newer ones come first, since they may change an answer.</p><div class="scroll-x" role="group" aria-label="Show" style="margin-top:12px">'+[['all','All'],['g','Guidelines'],['x','Expert reviews and similar']].map(function(f){return '<button class="chip" data-do="todo-f" data-f="'+f[0]+'" aria-pressed="'+(TODO===f[0])+'">'+f[1]+' '+n(f[0])+'</button>'}).join('')+'</div><div class="secs">';
+  if(by('newer').length) h+=sec('Newer than an entry here',by('newer').length,ul(by('newer')),'newer',true);
+  if(miss.length) h+=sec('Topics with no entry yet',groups.length+(groups.length===1?' topic':' topics')+', '+miss.length,groups.map(function(g){return '<h3>'+esc(g)+'</h3>'+ul(miss.filter(function(x){return x.n.group===g}))}).join(''),'missing',true);
+  if(more.length) h+=sec('Other documents on topics here',more.length,LIB.areas.map(function(a){var m=more.filter(function(x){return x.topics[0].area[0]===a[0]});return m.length?'<h3>'+esc(a[1])+'</h3>'+ul(m):''}).join(''),'other');
+  return {title:'Guidelines to add',tab:'library',html:h+'</div><p class="small quiet" style="margin-top:14px">This list covers ACG, AGA, AASLD, ASGE, and the US Multi-Society Task Force through December 2026. European and other societies are listed only in part.</p>'};
 }
 function pageSaved(){
   var p=pins();
   return {title:'Saved',tab:'library',html:'<a class="crumb" href="#/library">Library</a><h1 class="page" tabindex="-1">Saved on this device</h1>'+(p.length?'<div style="margin-top:14px">'+rows(p.map(function(x){return row({h:x.h,t:esc(x.t),sub:esc(x.s||'')})}))+'</div><div class="btns"><button class="btn alt" data-do="clear-pins">Clear saved</button></div>':'<p class="lede">Nothing saved yet. Tap Save under any answer and it shows up here and on the search page.</p>')};
 }
 function pageAbout(){
-  return {title:'About',tab:'library',html:'<a class="crumb" href="#/library">Library</a><h1 class="page" tabindex="-1">About and grades</h1><div class="stack" style="margin-top:12px"><p>This is a quick reference to published GI and hepatology guidelines. Every line is paraphrased and carries the document and the PDF page it came from. Tap the society name to open the source.</p><p>It is not affiliated with, reviewed by, or endorsed by any society. Read the source before acting on anything unusual, and use your own judgment for the patient in front of you.</p><p>Page numbers count from the first page of the PDF, not the journal page.</p></div><h2>How it was made</h2><div class="stack"><p>AI wrote these entries from the guideline PDFs, and separate AI checks then compared them with the pages they cite. That catches many errors but not all of them, and it does not replace a clinician reading the page. The status line on each answer shows whether one has.</p></div><h2>Grades</h2><dl class="diff"><dt>Strong</dt><dd>Most patients should receive it.</dd><dt>Conditional or weak</dt><dd>Reasonable for many patients. Values, cost, and circumstances matter more. Each line uses the word its society printed.</dd><dt>Evidence dots</dt><dd>'+gradeHtml('S H')+'<br>One dot is very low, 2 is low, 3 is moderate, and 4 is high.</dd><dt>Guidance statement</dt><dd>AASLD guidance documents are expert statements without a formal grade.</dd><dt>Key concept</dt><dd>ACG statements that were not put through formal grading.</dd><dt>Best practice advice</dt><dd>AGA clinical practice updates, which carry no formal grade.</dd><dt>Level or grade letters</dt><dd>Shown the way that society wrote them.</dd></dl><h2>What the status lines mean</h2><div class="stack"><p>'+'<span class="dot"></span>Not yet checked means no clinician has compared that line with the PDF.</p><p><span class="dot ok"></span>Checked means someone has, and the line has not changed since.</p></div>'};
+  return {title:'About',tab:'library',html:'<a class="crumb" href="#/library">Library</a><h1 class="page" tabindex="-1">About and grades</h1><div class="stack" style="margin-top:12px"><p>This is a quick reference to published GI and hepatology guidelines. Every line is paraphrased and carries the document and the place in it that it came from. Tap the society name to open the source.</p><p>It is not affiliated with, reviewed by, or endorsed by any society. Read the source before acting on anything unusual, and use your own judgment for the patient in front of you.</p><p>Page numbers count from the first page of the PDF, not the journal page. Entries read from a free online article cite a table or heading instead.</p></div><h2>How it was made</h2><div class="stack"><p>AI wrote these entries from the guideline PDFs and free full texts, and separate AI checks then compared them with the places they cite. That catches many errors but not all of them, and it does not replace a clinician reading the source. The status line on each answer shows whether one has.</p></div><h2>Documents that are not guidelines</h2><dl class="diff"><dt>Expert review or commentary</dt><dd>AGA clinical practice updates. They give expert advice with no formal grade. They are here where no guideline covers the topic, or where they add to one.</dd><dt>Quality indicators</dt><dd>Targets for measuring a practice, not advice for 1 patient.</dd><dt>Position statement, consensus, or review article</dt><dd>Expert agreement or a summary, without the full guideline process.</dd></dl><h2>Grades</h2><dl class="diff"><dt>Strong</dt><dd>Most patients should receive it.</dd><dt>Conditional or weak</dt><dd>Reasonable for many patients. Values, cost, and circumstances matter more. Each line uses the word its society printed.</dd><dt>Evidence dots</dt><dd>'+gradeHtml('S H')+'<br>One dot is very low, 2 is low, 3 is moderate, and 4 is high.</dd><dt>Guidance statement</dt><dd>AASLD guidance documents are expert statements without a formal grade.</dd><dt>Key concept</dt><dd>ACG statements that were not put through formal grading.</dd><dt>Best practice advice</dt><dd>AGA clinical practice updates, which carry no formal grade.</dd><dt>Level or grade letters</dt><dd>Shown the way that society wrote them.</dd></dl><h2>What the status lines mean</h2><div class="stack"><p>'+'<span class="dot"></span>Not yet checked means no clinician has compared that line with the source.</p><p><span class="dot ok"></span>Checked means someone has, and the line has not changed since.</p></div>'};
 }
 function pageLost(){return {title:'Not found',html:'<h1 class="page" tabindex="-1">That page is not here</h1><p class="lede">The entry may have been renamed or replaced. Search for it instead.</p><div class="btns"><a class="btn" href="#/">Search</a></div>'}}
 
-/* ---------- review against the PDFs ---------- */
+/* ---------- review against the sources ---------- */
 function reviewItems(t){
   var out=[];
-  each(t._tree,function(o){if(o.kind==='a'){var refs=[];o.lines.forEach(function(l){refs=refs.concat(l.refs)});out.push({key:'tap:'+o.slugs.join('/'),raw:o.raw.join('\n'),refs:refs,html:'<strong>'+esc(o.labels.join(' / '))+'</strong><br>'+o.lines.map(function(l){return esc(l.text)+(l.notes.length?' <span class="quiet">'+l.notes.map(function(n){return esc(n.text)}).join(' ')+'</span>':'')}).join('<br>'),kind:'Answer'})}});
+  each(t._tree,function(o){if(o.kind==='a'){var refs=[];o.lines.forEach(function(l){refs=refs.concat(l.refs)});out.push({key:'tap:'+o.slugs.join('/'),raw:o.raw.join('\n'),refs:refs,html:'<strong>'+esc(o.labels.join(' / '))+'</strong><br>'+o.lines.map(function(l){return esc(say(l))+(l.notes.length?' <span class="quiet">'+l.notes.map(function(n){return esc(n.text)}).join(' ')+'</span>':'')}).join('<br>'),kind:'Answer'})}});
   (t.view||[]).forEach(function(b){if(blockKind(b)!=='tool') out.push({key:'view:'+slug(blockTitle(b)),raw:JSON.stringify(b),refs:parseRefs(b.ref)||[],html:'<strong>'+esc(blockTitle(b))+'</strong> <a href="#/v/'+t.id+'/'+slug(blockTitle(b))+'">Open</a>',kind:'Table or pathway'})});
   Object.keys(t.recs).forEach(function(g){t.recs[g].forEach(function(r){var p=recParts(r);out.push({key:g+'.'+p.n,raw:p.raw,refs:[{g:g,rec:p.n}],html:esc(p.text)+'<br><span class="quiet small">'+esc(numName(p)+', '+gradeText(p.grade))+'</span>',kind:'Recommendation'})})});
   return out;
@@ -623,12 +664,12 @@ function setReview(id,keys,on){
 function pageReview(id){
   if(!id){
     var c=libraryCheck();
-    return {title:'Check entries',tab:'library',html:'<a class="crumb" href="#/library">Library</a><h1 class="page" tabindex="-1">Check entries against the PDFs</h1><p class="lede">Open a topic, keep its PDF beside you, and tick each line that matches. Items are in page order, so 1 pass through the PDF is enough.</p><p class="small" style="margin-top:12px">'+c.done.toLocaleString()+' of '+c.all.toLocaleString()+' items checked</p><div class="meter"><i style="width:'+(100*c.done/c.all)+'%"></i></div>'+saveBar()+'<div style="margin-top:14px">'+rows(LIB.topics.slice().sort(function(a,b){return a.title.toLowerCase()<b.title.toLowerCase()?-1:1}).map(function(t){var n=reviewCount(t);return row({h:'#/review/'+t.id,t:esc(t.title),sub:n.done===n.all?'<span class="dot ok"></span>All '+n.all+' checked':n.done+' of '+n.all+' checked'})}))+'</div>'};
+    return {title:'Check entries',tab:'library',html:'<a class="crumb" href="#/library">Library</a><h1 class="page" tabindex="-1">Check entries against the sources</h1><p class="lede">Open a topic, keep the guideline beside you, and tick each line that matches. Items are in page order, so 1 pass is enough.</p><p class="small" style="margin-top:12px">'+c.done.toLocaleString()+' of '+c.all.toLocaleString()+' items checked</p><div class="meter"><i style="width:'+(100*c.done/c.all)+'%"></i></div>'+saveBar()+'<div style="margin-top:14px">'+rows(LIB.topics.slice().sort(function(a,b){return a.title.toLowerCase()<b.title.toLowerCase()?-1:1}).map(function(t){var n=reviewCount(t);return row({h:'#/review/'+t.id,t:esc(t.title),sub:n.done===n.all?'<span class="dot ok"></span>All '+n.all+' checked':n.done+' of '+n.all+' checked'})}))+'</div>'};
   }
   var t=TOPIC[id]; if(!t) return pageLost();
   var items=reviewItems(t),by={},order=[];
   items.forEach(function(it){
-    var r=it.refs.filter(function(x){return GUIDE[x.g]})[0],g=r?r.g:'other',pg=r?parseInt(r.rec?(REC[r.g+'.'+r.rec]||{}).page:r.p,10)||0:0;
+    var r=it.refs.filter(function(x){return GUIDE[x.g]})[0],g=r?r.g:'other',web=isWeb(g),pg=!r?0:web?String(r.rec?(REC[r.g+'.'+r.rec]||{}).page:r.w||''):parseInt(r.rec?(REC[r.g+'.'+r.rec]||{}).page:r.p,10)||0;
     if(!by[g]){by[g]=[];order.push(g)} by[g].push({it:it,p:pg});
   });
   var n=reviewCount(t),h='<a class="crumb" href="#/review">Check entries</a><h1 class="page" tabindex="-1">'+esc(t.title)+'</h1><p class="small" id="rc" style="margin-top:8px">'+n.done+' of '+n.all+' checked</p><div class="meter"><i id="rm" style="width:'+(100*n.done/n.all)+'%"></i></div><label for="who" class="small" style="font-weight:650">Your initials</label><input id="who" class="field" style="max-width:160px;display:block;margin:6px 0 4px" value="'+esc(store.get('who',''))+'" autocomplete="off" maxlength="12">'+saveBar();
@@ -636,8 +677,8 @@ function pageReview(id){
     if(!by[g]) return;
     h+='<h2>'+(g==='other'?'No page given':esc(GUIDE[g].name))+'</h2>'+(g==='other'?'':'<p class="cite">'+esc(GUIDE[g].e.file||'')+'</p>');
     var last=null;
-    by[g].sort(function(a,b){return a.p-b.p}).forEach(function(x){
-      if(x.p!==last){h+='<h3>Page '+x.p+'</h3>';last=x.p}
+    by[g].sort(function(a,b){return typeof a.p==='string'?a.p.localeCompare(b.p,'en',{numeric:true}):a.p-b.p}).forEach(function(x){
+      if(x.p!==last){h+='<h3>'+(typeof x.p==='string'?esc(x.p):'Page '+x.p)+'</h3>';last=x.p}
       h+='<label class="item"><input type="checkbox" data-do="tick" data-t="'+t.id+'" data-k="'+esc(x.it.key)+'"'+(reviewOf(t.id,x.it.key,x.it.raw)?' checked':'')+'><span>'+x.it.html+(uniq(x.it.refs.map(function(r){return r.g})).length>1||x.it.refs.length>1?'<span class="cite block">'+citeHtml(x.it.refs)+'</span>':'')+'</span></label>';
     });
   });
@@ -693,10 +734,13 @@ function checkTopic(t){
   Object.keys(t.g).forEach(function(g){
     var s=t.g[g]; own[g]=s;
     if(!/^[a-z][a-z0-9]*\d{2}[a-z]?$/.test(g)) e('g '+g,'A guideline code is letters, 2 year digits, and an optional letter, such as acg27 or aasld27b.');
-    if(GUIDE[g]&&GUIDE[g].topic!==t.id) e('g '+g,'This code is already used in '+TOPIC[GUIDE[g].topic].title+'. Pick another letter.');
     if(!s||typeof s!=='object'){e('g '+g,'Needs soc, year, title, cite, and doi.');return}
+    var H=GUIDE[g]&&GUIDE[g].topic!==t.id?GUIDE[g]:null;
+    if(H&&(s.doi||s.url)!==(H.e.doi||H.e.url)) e('g '+g,'This code already stands for another document, in '+TOPIC[H.topic].title+'. Pick another letter.');
+    else if(H&&t.recs[g]) e('recs '+g,'These are already listed in '+TOPIC[H.topic].title+'. Cite them here with @'+g+'.number, and leave them out of recs.');
     ['soc','year','title','cite'].forEach(function(k){if(!s[k]) e('g '+g,'"'+k+'" is missing.')});
     if(!s.doi&&!s.url) e('g '+g,'Give a doi or a url so readers can open the source.');
+    if(s.web&&!s.pmc&&!s.url) e('g '+g,'A web source needs pmc or url, so readers can open the page it was read from.');
   });
   Object.keys(t.recs).forEach(function(g){
     if(!own[g]) e('recs '+g,'There is no guideline with this code under g.');
@@ -705,7 +749,8 @@ function checkTopic(t){
       var p=recParts(r),at='recs '+g+'.'+p.n;
       if(typeof r!=='string'||String(r).split('|').length!==4){e(at,'Needs 4 parts divided by | (number, text, grade, page).');return}
       if(recs[g+'.'+p.n]) e(at,'This number is used twice.'); recs[g+'.'+p.n]=p;
-      if(!/^\d+(-\d+)?$/.test(p.page)) e(at,'The page should be a PDF page number.');
+      if(own[g]&&own[g].web){if(!p.page) e(at,'Give the table or heading it sits under.')}
+      else if(!/^\d+(-\d+)?$/.test(p.page)) e(at,'The page should be a PDF page number.');
       else if(own[g]&&own[g].pages&&parseInt(p.page,10)>+own[g].pages) e(at,'Page '+p.page+' is past the end of the PDF.');
       if(p.grade.charAt(0)!=='='){var x=p.grade.split(/\s+/);if(!STRENGTH[x[0]]) e(at,'"'+x[0]+'" is not a grade code.');if(x[1]&&x[1].split('-').some(function(q){return !QUALITY[q]})) e(at,'"'+x[1]+'" is not an evidence code.')}
     });
@@ -714,7 +759,8 @@ function checkTopic(t){
     if(x.url){if(!/^https:\/\//.test(x.url)) e(where,'Links must start with https.');return}
     var G=own[x.g]||(GUIDE[x.g]&&GUIDE[x.g].topic!==t.id?GUIDE[x.g].e:null);
     if(!G){e(where,'No guideline has the code "'+x.g+'".');return}
-    if(x.rec&&!(own[x.g]?recs[x.g+'.'+x.rec]:REC[x.g+'.'+x.rec])) e(where,'Recommendation '+x.g+'.'+x.rec+' does not exist.');
+    var k=x.g+'.'+x.rec; if(x.rec&&!recs[k]&&!(REC[k]&&REC[k].topic!==t.id)) e(where,'Recommendation '+x.g+'.'+x.rec+' does not exist.');
+    if(x.p&&G.web) e(where,x.g+' was read from a web page, so name a table or heading instead of page '+x.p+'.');
     if(x.p&&G.pages&&parseInt(x.p,10)>+G.pages) e(where,'Page '+x.p+' is past the end of '+x.g+'.');
   })}
   function str(where,s,need){
@@ -759,8 +805,8 @@ function checkTopic(t){
 function flat(t){
   var o={g:{},rec:{},tap:{},view:{}};
   Object.keys(t.g).forEach(function(g){o.g[g]=t.g[g].soc+' '+t.g[g].year});
-  Object.keys(t.recs).forEach(function(g){t.recs[g].forEach(function(r){var p=recParts(r);o.rec[g+'.'+p.n]=p.text+' ('+gradeText(p.grade)+', p. '+p.page+')'})});
-  each(compile(t.tap),function(x){if(x.kind!=='q') o.tap[x.labels.join(' / ')]=x.kind==='a'?x.raw.map(function(s){return s.split(' | ').map(function(y){return splitRef(y)[0]}).join('. ')}).join('; '):x.kind+' '+x.arg});
+  Object.keys(t.recs).forEach(function(g){t.recs[g].forEach(function(r){var p=recParts(r);o.rec[g+'.'+p.n]=p.text+' ('+gradeText(p.grade)+', '+(t.g[g]&&t.g[g].web?'':'p. ')+p.page+')'})});
+  each(compile(t.tap),function(x){if(x.kind!=='q') o.tap[x.labels.join(' / ')]=x.kind==='a'?x.raw.map(function(s){return s.split(' | ').map(function(y){return splitRef(y)[0].replace(' > ','. ')}).join('. ')}).join('; '):x.kind+' '+x.arg});
   (t.view||[]).forEach(function(b){o.view[blockTitle(b)]=blockText2(b)});
   return o;
 }
@@ -829,6 +875,7 @@ document.addEventListener('click',function(ev){
   else if(d==='share'){var u=location.href;if(navigator.share) navigator.share({title:b.getAttribute('data-t'),url:u}).catch(function(e){if(e&&e.name!=='AbortError') copy(u,'Link copied')});else copy(u,'Link copied')}
   else if(d==='filter'){FILTER=b.getAttribute('data-k');render(false);window.scrollTo(0,0)}
   else if(d==='soc'){SOC=b.getAttribute('data-s');render(false)}
+  else if(d==='todo-f'){TODO=b.getAttribute('data-f');render(false)}
   else if(d==='recs-g'){var g=b.getAttribute('data-g'),wrap=b.closest('.in');$$('[data-do="recs-g"]',wrap).forEach(function(x){x.setAttribute('aria-pressed',String(x===b))});$$('ul.recs',wrap).forEach(function(x){x.hidden=g!=='all'&&x.getAttribute('data-g')!==g})}
   else if(d==='clear-pins'){store.set('pins',[]);render(false)}
   else if(d==='theme') cycleTheme();
@@ -882,6 +929,7 @@ function pick(){
   if(a==='s') return pageSearch(p.slice(1).join('/'));
   if(a==='t') return pageTopic(p[1],p.slice(2).filter(Boolean));
   if(a==='v') return pageBlock(p[1],p[2]);
+  if(a==='n') return pageNote(p[1],p[2]);
   if(a==='r') return pageRec(p.slice(1).join('/'));
   if(a==='g') return pageGuide(p[1]);
   if(a==='browse') return pageBrowse(p[1]);

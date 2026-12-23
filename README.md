@@ -1,8 +1,10 @@
 # GI Guidelines
 
-A phone-first reference to GI and hepatology society guidelines. Type a problem, a test, or a medication, then tap through to the answer with its grade and its PDF page.
+A phone-first reference to GI and hepatology society guidelines. Type a problem, a test, or a medication, then tap through to the answer with its grade and its place in the source.
 
-It holds 97 guidelines in 79 topics. Everything is paraphrased. The guideline PDFs are not in this folder, because the publishers own them. Each entry links to the original by DOI, and to the free full text when there is one.
+It holds 121 documents in 98 topics. Of those, 108 are society guidelines and 13 are expert reviews, consensus statements, or similar, which are labeled as not guidelines. Everything is paraphrased. The guideline PDFs are not in this folder, because the publishers own them. Each entry links to the original by DOI, and to the free full text when there is one.
+
+Entries made from a PDF cite its page. Entries made from a free online article cite a table or heading instead, because that text has no pages.
 
 ## Put it on GitHub
 
@@ -16,13 +18,17 @@ It holds 97 guidelines in 79 topics. Everything is paraphrased. The guideline PD
 
 It has its own address, so it does not touch any other GitHub site you have. To try it before uploading, double-click `index.html`.
 
+## Update a site you already put up
+
+Open your repository on GitHub, choose **Add file**, then **Upload files**, drag in the new files, and press **Commit changes**. Files with the same name are replaced. The site updates in a minute or two, and your phone picks up the new version the next time it opens the site with a connection.
+
 ## Add a guideline, or replace one with a newer version
 
 All of the content is in 1 file, `library.js`. You never edit it by hand.
 
 1. On the site, open **Library**, then **Add or replace a guideline**.
 2. Choose the topic if it is already there, or leave it on **A new topic**. Press **Copy instructions for Claude**.
-3. Start a chat with Claude, attach the guideline PDF, paste the instructions, and send. Claude answers with a topic file.
+3. Start a chat with Claude, attach the guideline PDF, paste the instructions, and send. Claude answers with a topic file. A link to a free full-text article also works.
 4. Copy that file, paste it into the box on the site, and press **Check it**. If something is wrong, the page lists it in plain words. Press **Copy the list**, paste it back to Claude, and ask for a corrected file.
 5. When it passes, the page shows what is new, changed, and removed. Press **See it in the app** and tap through it.
 6. Press **Save library.js**.
@@ -36,14 +42,14 @@ Every change stays on your own device until you upload the file. GitHub keeps ev
 
 ## Check the entries
 
-Every answer starts out marked "Not yet checked by a clinician." To change that, open **Library**, then **Check entries against the PDFs**, and pick a topic. The lines are in page order, so 1 pass through the PDF is enough. Tick what matches, press **Save library.js**, and upload it. If a line is changed later, its check mark goes away on its own.
+Every answer starts out marked "Not yet checked by a clinician." To change that, open **Library**, then **Check entries against the sources**, and pick a topic. The lines are in page order, so 1 pass through the document is enough. Tick what matches, press **Save library.js**, and upload it. If a line is changed later, its check mark goes away on its own.
 
 ## What is in this folder
 
 | File | What it is |
 | --- | --- |
 | `index.html`, `app.css`, `app.js` | The app |
-| `library.js` | All of the content, and the only file that changes |
+| `library.js` | All of the content, and the only file that changes when you add a guideline |
 | `tools.js` | The calculators |
 | `prompt.js` | The instructions that the site copies for Claude |
 | `js-yaml.js` | Reads topic files on the Add or replace page |
@@ -53,6 +59,6 @@ Every answer starts out marked "Not yet checked by a clinician." To change that,
 
 ## Limits
 
-AI wrote these entries from the guideline PDFs, and separate AI checks compared them with the pages they cite. No clinician has checked an entry unless the app says so.
+AI wrote these entries from the guideline PDFs and free full texts, and separate AI checks compared them with the places they cite. No clinician has checked an entry unless the app says so.
 
 This is a quick reference. It is not affiliated with, reviewed by, or endorsed by any society, and it does not replace the guidelines or clinical judgment.
