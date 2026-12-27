@@ -306,7 +306,7 @@ function trailHtml(t,steps,tip){
     (tip?'<li class="tip"><span class="shaft" aria-hidden="true"></span><span></span></li>':'')+'</ol>';
 }
 function dyeHtml(op,t){
-  var many=op.lines.length>1,h='<section class="dye" aria-label="Answer">',sig=function(l){return uniq(l.refs.map(function(r){return r.g||'url'})).join()+'|'+gradesOf(l.refs).join()},same=many&&op.lines.every(function(l){return sig(l)===sig(op.lines[0])&&l.refs.length&&l.refs.every(function(r){return r.g===l.refs[0].g})});
+  var many=op.lines.length>1,h='<section class="dye" aria-label="Answer">',sig=function(l){return uniq(l.refs.map(function(r){return r.g||'url'})).join()+'|'+gradesOf(l.refs).join()},same=many&&op.lines.every(function(l){return sig(l)===sig(op.lines[0])&&l.refs.length&&l.refs[0].g&&l.refs.every(function(r){return r.g===l.refs[0].g})});
   if(same){
     var l0=op.lines[0],G=GUIDE[l0.refs[0].g],g0=gradesOf(l0.refs);
     op.lines.forEach(function(l){var w=citeParts(l.refs).g[0].where.map(function(s,i){return i?s.replace('PDF ',''):s});
