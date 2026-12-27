@@ -2,7 +2,7 @@
 
 A phone-first reference to GI and hepatology society guidelines. Type a problem, a test, or a medication, then tap through to the answer with its grade and its place in the source.
 
-It holds 161 documents in 115 topics. Of those, 133 are society guidelines and 28 are expert reviews, consensus statements, or similar, which are labeled as not guidelines. Everything is paraphrased. The guideline PDFs are not in this folder, because the publishers own them. Each entry links to the original by DOI, and to the free full text when there is one.
+It holds 188 documents in 131 topics. Of those, 137 are society guidelines and 51 are expert reviews, consensus statements, or similar, which are labeled as not guidelines. Everything is paraphrased. The guideline PDFs are not in this folder, because the publishers own them. Each entry links to the original by DOI, and to the free full text when there is one.
 
 Entries made from a PDF cite its page. Entries made from an online article cite a table or heading instead, because that text has no pages.
 
