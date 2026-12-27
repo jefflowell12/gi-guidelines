@@ -2,9 +2,9 @@
 
 A phone-first reference to GI and hepatology society guidelines. Type a problem, a test, or a medication, then tap through to the answer with its grade and its place in the source.
 
-It holds 121 documents in 98 topics. Of those, 108 are society guidelines and 13 are expert reviews, consensus statements, or similar, which are labeled as not guidelines. Everything is paraphrased. The guideline PDFs are not in this folder, because the publishers own them. Each entry links to the original by DOI, and to the free full text when there is one.
+It holds 161 documents in 115 topics. Of those, 133 are society guidelines and 28 are expert reviews, consensus statements, or similar, which are labeled as not guidelines. Everything is paraphrased. The guideline PDFs are not in this folder, because the publishers own them. Each entry links to the original by DOI, and to the free full text when there is one.
 
-Entries made from a PDF cite its page. Entries made from a free online article cite a table or heading instead, because that text has no pages.
+Entries made from a PDF cite its page. Entries made from an online article cite a table or heading instead, because that text has no pages.
 
 ## Put it on GitHub
 
@@ -59,6 +59,6 @@ Every answer starts out marked "Not yet checked by a clinician." To change that,
 
 ## Limits
 
-AI wrote these entries from the guideline PDFs and free full texts, and separate AI checks compared them with the places they cite. No clinician has checked an entry unless the app says so.
+AI wrote these entries from the guideline PDFs and the articles online, and separate AI checks compared them with the places they cite. No clinician has checked an entry unless the app says so.
 
 This is a quick reference. It is not affiliated with, reviewed by, or endorsed by any society, and it does not replace the guidelines or clinical judgment.
