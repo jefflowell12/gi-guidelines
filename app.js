@@ -380,7 +380,7 @@ function sourceLi(g,own){
   var G=GUIDE[g],e=own||G.e;
   return '<li><a class="h" href="'+esc(doiUrl(e))+'" target="_blank" rel="noopener">'+esc(e.title)+'</a><span class="cite block">'+esc(G.name)+(e.note?', '+esc(e.note):'')+'. '+esc(e.cite)+(e.pages?'. '+plural(+e.pages,'page')+' in the PDF':'')+'</span>'+
    (e.type?'<span class="small" style="display:block"><strong>'+esc(e.type)+'.</strong> '+kindNote(e.type)+'</span>':'')+
-   (e.web?'<span class="small quiet" style="display:block">Read from the '+(e.pmc?'free full text':'journal page')+', so lines cite a table or heading instead of a PDF page.</span>':'')+
+   (e.web?'<span class="small quiet" style="display:block">'+(e.abs?'Read from the abstract only, which prints the main recommendations. The full guideline has more.':'Read from the '+(e.pmc?'free full text':'journal page')+', so lines cite a table or heading instead of a PDF page.')+'</span>':'')+
    (e.why?'<span class="small" style="display:block;margin-top:4px"><strong>'+(e.status==='older'?'Older document.':'Partly replaced.')+'</strong> '+esc(e.why)+'</span>':'')+
    (e.pmc?'<span class="small" style="display:block"><a href="'+esc(openUrl(e))+'" target="_blank" rel="noopener">Free full text</a></span>':'')+
    (e.fix?'<span class="small" style="display:block">'+e.fix.map(function(d,i){return '<a href="https://doi.org/'+esc(d)+'" target="_blank" rel="noopener">Published correction'+(e.fix.length>1?' '+(i+1):'')+'</a>'}).join(', ')+'</span>':'')+'</li>';
